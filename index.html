@@ -3076,6 +3076,114 @@ function scrAlbum(){
    <div class="albumgrid">${cards}</div>`;
 }
 
+
+/* ---------- LAB: うみの ちず — one wide sea, one paper island per food.
+   Each island is printed flat on the map. Its outline: the bottom 90° is a solid fold line,
+   the other 270° is a perforated line split into 4 parts. Each finished visit joins the holes of one part
+   into a clean cut ("ぱちぱちぱち"). When all 4 parts are cut, the island folds up and stands. ---------- */
+Object.assign(L.ja,{t_album:'うみの ちず',sea_intro:'うみの ちずだよ。たんけんすると、しまの まわりが きれていくよ。4かい たんけんすると、しまが たちあがるよ！',
+ sea_none:'うみの ちずだよ。たんけんに でかけて、しまを たちあがらせよう！',sea_locked:'まだ いって いない しまだよ。どんな たべものが いるかな？',sea_q:'なぞの しま',toSea:'うみの ちずを みる'});
+Object.assign(L.zh,{t_album:'海图',sea_intro:'这是海图。每探险一次，小岛的边就会被剪开一段。探险 4 次，小岛就会立起来！',
+ sea_none:'这是海图。出发去探险，让小岛立起来吧！',sea_locked:'这个小岛还没去过哦。上面会有什么食物呢？',sea_q:'神秘小岛',toSea:'看海图'});
+['sea_intro','sea_none','sea_locked'].forEach(k=>{try{delete JA_VOICE[k]}catch(e){}});
+
+(function(){const st=document.createElement('style');st.textContent=`
+.seabg{background:radial-gradient(ellipse at 18% 30%,rgba(255,255,255,.55) 0,rgba(255,255,255,0) 38%),radial-gradient(ellipse at 78% 72%,rgba(255,255,255,.4) 0,rgba(255,255,255,0) 40%),linear-gradient(180deg,#d4eef0 0,#bfe3e7 100%)}
+.seascroll{position:absolute;left:0;right:0;top:204px;bottom:0;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;z-index:10;scrollbar-width:none}
+.seascroll::-webkit-scrollbar{display:none}
+.seaplane{position:relative;height:100%}
+.seawaves{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.sisle{position:absolute;width:260px;height:300px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sisle .stage3{position:absolute;left:0;top:0;width:260px;height:260px;perspective:900px;perspective-origin:50% 0%}
+.sisle .paper{position:absolute;inset:0;transform:rotateX(60deg);transform-style:preserve-3d}
+.sisle .paper>svg{position:absolute;inset:0;width:260px;height:260px;overflow:visible}
+.sisle .flap{transform-origin:50% var(--hy);transform:translateZ(.6px)}
+.sisle.popped .flap{transform:translateZ(.6px) rotateX(-78deg)}
+.sisle .flap.popnow{animation:seaPop 1.1s cubic-bezier(.34,1.45,.55,1) var(--pd) both}
+@keyframes seaPop{from{transform:translateZ(.6px) rotateX(0)}to{transform:translateZ(.6px) rotateX(-78deg)}}
+.sisle .hole{opacity:0}
+.sisle.popped .hole{opacity:1}
+.sisle .hole.popnow{animation:seaHole .5s ease var(--pd) both}
+@keyframes seaHole{from{opacity:0}to{opacity:1}}
+.sisle .cutA{animation-fill-mode:both}
+.sisle .edge{opacity:0}.sisle.popped .edge{opacity:1}.sisle .edge.popnow{animation:seaHole .35s ease var(--pd) both}
+.sisle .marks.popnow{animation:seaFade .35s ease var(--pd) both}
+@keyframes seaFade{to{opacity:0}}
+@keyframes cutGo{to{stroke-dashoffset:0}}
+.sisle .nm{position:absolute;left:50%;top:214px;transform:translateX(-50%);white-space:nowrap;padding:5px 14px;border-radius:999px;background:rgba(255,255,255,.92);color:#1f3a2f;font-weight:800;font-size:17px;font-family:var(--f-display);box-shadow:0 3px 0 rgba(31,58,47,.12)}
+.sisle.locked .nm{color:#7b8c86;background:rgba(255,255,255,.7)}
+.sisle:active .stage3{transform:translateY(3px)}
+`;document.head.appendChild(st)})();
+
+function seaSeed(id){let h=7;for(const ch of String(id))h=(h*31+ch.charCodeAt(0))%100003;return h}
+function seaShape(id){
+  const seed=seaSeed(id),rnd=k=>{const x=Math.sin(seed*9.13+k*7.77)*43758.5453;return x-Math.floor(x)};
+  const a=rnd(1)*6.283,b=rnd(2)*6.283,c=rnd(3)*6.283,A=.05+rnd(4)*.04,B=.025+rnd(5)*.03,C=.035*rnd(6);
+  const P=d=>{const q=d*Math.PI/180,r=96*(1+A*Math.sin(3*q+a)+B*Math.sin(5*q+b)+C*Math.sin(2*q+c));return [r*Math.cos(q)*1.14,r*Math.sin(q)*.94]};
+  const p45=P(45),p135=P(135),s=(p135[1]-p45[1])/(p135[0]-p45[0]);
+  const Q=d=>{const [x,y]=P(d);return [x,y-s*(x-p45[0])]};
+  return {Q,hy:p45[1]};
+}
+const seaPath=(pts,close)=>'M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L ')+(close?' Z':'');
+const seaLen=pts=>{let L=0;for(let i=1;i<pts.length;i++)L+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);return L};
+function seaRange(Q,d0,d1){const out=[];for(let d=d0;d<=d1+1e-6;d+=1.5)out.push(Q(d));return out}
+
+/* one island. n = visits done (0-4), seen = how many cuts were already shown, delay0 = when its animation starts */
+function seaIsle(f,i,n,seen,delay0,x,y){
+  const id=f.id,{Q,hy}=seaShape(id),full=seaRange(Q,0,358.5),ip=seaPath(full,true),uid='sea'+i;
+  const visited=n>0,popped=n>=4&&seen>=4,popNow=n>=4&&seen<4;
+  const inner=`<g transform="translate(0 -4) scale(.84)"><path d="${ip}" fill="#c4e2a6"/></g>`;
+  const land=`<g filter="url(#pcF)"><path d="${ip}" fill="#f2e1b3"/>${inner}</g>`;
+  const SEG=[[135,202.5],[202.5,270],[270,337.5],[337.5,405]];
+  let marks='',tm=delay0;const ticks=[];
+  SEG.forEach(([d0,d1],k)=>{const pts=seaRange(Q,d0,d1),d=seaPath(pts),L=seaLen(pts),holes=Math.max(4,Math.round(L/15));
+    if(k<seen&&k<n)marks+=`<path class="cut" d="${d}" stroke="#5d7f86" stroke-width="7" fill="none" stroke-linecap="round"/>`;
+    else{marks+=`<path d="${d}" stroke="#6a8d94" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="0 ${(L/holes).toFixed(2)}"/>`;
+      if(k<n){const dur=holes*.085;marks+=`<path class="cutA" d="${d}" stroke="#5d7f86" stroke-width="7" fill="none" stroke-linecap="round" style="stroke-dasharray:${L.toFixed(1)} ${L.toFixed(1)};stroke-dashoffset:${L.toFixed(1)};animation:cutGo ${dur.toFixed(2)}s steps(${holes}) ${tm.toFixed(2)}s both"/>`;
+        for(let h=1;h<=holes;h++)ticks.push(tm+h*.085);tm+=dur+.25}}
+  });
+  const solid=seaPath(seaRange(Q,45,135));
+  const art=visited?`<svg x="-58" y="-92" width="116" height="128" viewBox="0 0 200 220" overflow="visible">${foodInner(id,'raw')}</svg>`
+    :`<g opacity=".75"><circle cx="0" cy="-22" r="40" fill="#fffaf0" opacity=".85"/><text x="0" y="-6" text-anchor="middle" font-size="50" font-weight="800" fill="#a99ad8" style="font-family:var(--f-display)">？</text></g>`;
+  const pd=popNow?tm+.15:0,cw=Math.abs(Q(45)[0]-Q(135)[0]);
+  const flapCls=popNow?' popnow':'';
+  const vb='-130 -130 260 260';
+  const html=`<div class="sisle${popped?' popped':''}${visited?'':' locked'}${(n>seen)?' anim':''}" style="left:${x}px;top:${y}px;--hy:${(hy+130).toFixed(1)}px;--pd:${pd.toFixed(2)}s" data-action="${visited?'island':'sea-locked'}" data-v="${esc(id)}" role="button" tabindex="0">
+   <div class="stage3"><div class="paper">
+    <svg class="nopc base" viewBox="${vb}" aria-hidden="true"><defs><clipPath id="${uid}t"><rect x="-140" y="-140" width="280" height="${(hy+140).toFixed(1)}"/></clipPath></defs>
+     ${land}<path d="${solid}" stroke="#b49b6c" stroke-width="3" fill="none" stroke-linecap="round"/>
+     <g class="hole${popNow?' popnow':''}" clip-path="url(#${uid}t)"><path d="${ip}" fill="#5f7f84"/><path d="${ip}" fill="none" stroke="#3f5c61" stroke-width="10" opacity=".35"/></g><g class="hole${popNow?' popnow':''}"><ellipse cx="0" cy="${(hy+7).toFixed(1)}" rx="${(cw*.62).toFixed(1)}" ry="11" fill="#2f4d52" opacity=".38" filter="url(#blur3)"/></g></svg>
+    <svg class="nopc flap${flapCls}" viewBox="${vb}" aria-hidden="true"><defs><clipPath id="${uid}f"><rect x="-140" y="-140" width="280" height="${(hy+140).toFixed(1)}"/></clipPath></defs>
+     <g clip-path="url(#${uid}f)">${land}<path class="edge${popNow?' popnow':''}" d="${ip}" fill="none" stroke="#fffaf0" stroke-width="7"/></g>${art}${popped?'':`<g class="marks${popNow?' popnow':''}">${marks}</g>`}</svg>
+   </div></div>
+   <span class="nm">${esc(visited?t('isle',{f:foodName(id)}):t('sea_q'))}</span></div>`;
+  return {html,ticks,end:popNow?pd+1.1:tm,pd:popNow?pd:-1};
+}
+
+function scrSea(){
+  S.seaSeen=S.seaSeen||{};
+  const foods=S.foods.slice(),vs=visitedFoods();
+  talkNow=vs.length?t('sea_intro'):t('sea_none');
+  let delay=.6,firstAnim=-1,sounds=[],pops=[],dirty=false;
+  const COLW=228,W=Math.max(1024,90+foods.length*COLW+200);
+  const isles=foods.map((f,i)=>{
+    const n=Math.min(4,S.camp[f.id]||0);let seen=Math.min(4,S.seaSeen[f.id]||0);if(seen>n){seen=n;S.seaSeen[f.id]=n;dirty=true}
+    const sd=seaSeed(f.id),x=70+i*COLW+(sd%28)-14,y=(i%2?282:34)+((sd>>3)%22)-11;
+    const r=seaIsle(f,i,n,seen,delay,x,y);
+    if(n>seen){if(firstAnim<0)firstAnim=x;sounds=sounds.concat(r.ticks);if(r.pd>=0)pops.push(r.pd);delay=r.end+.4;S.seaSeen[f.id]=n;dirty=true}
+    return r.html}).join('');
+  if(dirty)save();
+  const waves=Array.from({length:Math.round(W/70)},(_,k)=>{const wx=(k*137)%W,wy=30+((k*89)%520);return `<path d="M${wx} ${wy} q 10 -8 20 0 q 10 8 20 0" stroke="#ffffff" stroke-opacity=".7" stroke-width="3" fill="none" stroke-linecap="round"/>`}).join('');
+  setTimeout(()=>{const sc=document.querySelector('.seascroll');if(sc&&firstAnim>=0)sc.scrollLeft=Math.max(0,firstAnim-1024/2+130);
+    sounds.forEach(s=>setTimeout(()=>sfx('tap'),s*1000));pops.forEach(p=>setTimeout(()=>sfx('piece'),(p+.5)*1000))},30);
+  return statusBar()+`<div class="bg seabg"></div>${tbHome(esc(t('t_album')))}<div class="narrtop low">${narr(talkNow)}</div>
+   <div class="seascroll"><div class="seaplane" style="width:${W}px"><svg class="seawaves nopc" viewBox="0 0 ${W} 564" preserveAspectRatio="none" aria-hidden="true"><g filter="url(#pcF)">${waves}</g></svg>${isles}</div></div>`;
+}
+SCR.album=scrSea;
+document.addEventListener('click',e=>{const el=e.target.closest&&e.target.closest('[data-action="sea-locked"]');if(!el)return;e.stopImmediatePropagation();sfx('tap');if(S.voice)speak(t('sea_locked'))},true);
+/* after a finished visit, the end screen leads to the sea so the holes can join */
+{const endBase=SCR.end;SCR.end=function(){let h=endBase();const s=V.sess;
+  if(s&&s.complete)h=h.replace(`data-v="title">${IC.go}<span>${esc(t('toTitle'))}</span>`,`data-v="album">${IC.go}<span>${esc(t('toSea'))}</span>`);return h}}
 render(false);
 
 })();
